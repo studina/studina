@@ -7,7 +7,7 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 /**
  * Página de inicio: login / registro.
  * Props:
- *   onEnter(user) – callback al autenticarse o saltear
+ *   onEnter(user) – callback al autenticarse
  */
 export default function AuthPage({ onEnter }) {
 	const [mode, setMode] = useState('login') // 'login' | 'register'
@@ -232,16 +232,6 @@ export default function AuthPage({ onEnter }) {
 						</button>
 					</form>
 				)}
-
-				{/* ── Separador ── */}
-				<div className="auth-divider">
-					<span>o</span>
-				</div>
-
-				{/* ── Botón saltear ── */}
-				<button className="btn-auth-skip" onClick={() => onEnter({ name: 'Invitado' })}>
-					Entrar sin cuenta →
-				</button>
 			</div>
 		</div>
 	)
