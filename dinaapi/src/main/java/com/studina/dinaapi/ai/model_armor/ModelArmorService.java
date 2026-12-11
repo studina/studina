@@ -25,9 +25,10 @@ public class ModelArmorService {
     }
 
     public SanitizeUserPromptResponse sanitizeUserPrompt(String userPrompt) throws IOException {
-        // Incorporar chequeo
-        if(!modelArmorProperties.isEnabled()) {
-            return SanitizeUserPromptResponse.newBuilder().setSanitizationResult(SanitizationResult.getDefaultInstance()).build();
+        // Model Armor rechaza el contenido vacío con INVALID_ARGUMENT; un texto vacío
+        // (por ejemplo, indicaciones opcionales sin completar) no tiene nada que filtrar.
+        if (!modelArmorProperties.isEnabled() || userPrompt == null || userPrompt.isBlank()) {
+            return SanitizeUserPromptResponse.newBuilder().setSanitizationResult(safeResult()).build();
         }
 
         String locationId = this.modelArmorProperties.getLocation();
@@ -82,6 +83,13 @@ public class ModelArmorService {
 
             return response;
         }
+    }
+
+    private static SanitizationResult safeResult() {
+        return SanitizationResult.newBuilder()
+            .setFilterMatchState(FilterMatchState.NO_MATCH_FOUND)
+            .setInvocationResult(InvocationResult.SUCCESS)
+            .build();
     }
 
     public boolean isPromptSafe(SanitizeUserPromptResponse response) {
