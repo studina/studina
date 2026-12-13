@@ -29,11 +29,16 @@ final class TopicClassificationSchema {
                         "type", "object",
                         "properties", Map.of(
                                 "name", Map.of("type", "string", "minLength", 1,
-                                        "description", "Nombre legible en texto plano, con mayúscula inicial y "
+                                        "description", "Nombre en español y texto plano, con mayúscula inicial y "
                                                 + "capitalización convencional de siglas, nombres propios y marcas. "
+                                                + "Conservar términos técnicos del material y sus desarrollos originales, "
+                                                + "sin introducir alfabetos ajenos al documento o al catálogo. "
                                                 + "Ejemplos: Variables y tipos de datos, MVP (Minimum Viable Product), "
                                                 + "API REST, JavaScript, Node.js, iOS."),
-                                "description", Map.of("type", "string")),
+                                "description", Map.of("type", "string", "description",
+                                        "Descripción clara del tema en español, conservando nombres propios y "
+                                                + "términos técnicos del material, sin introducir alfabetos ajenos "
+                                                + "al documento o al catálogo.")),
                         "required", List.of("name", "description"),
                         "additionalProperties", false)));
         return Map.of(

@@ -87,9 +87,12 @@ class TopicClassificationProviderContractTests {
 
     static Stream<Arguments> failedCorrections() {
         String invalidId = "{\"existing_topic_ids\":[\"algoritmo\"]}";
+        String invalidName = "{\"new_topics\":[{\"name\":\"Estructuras de control 반복 (Ciclos)\"}]}";
+        String invalidDescription = "{\"new_topics\":[{\"name\":\"Ciclos\",\"description\":\"Repetir 반복 instrucciones.\"}]}";
         return Stream.concat(
-                Stream.of("google-genai", "openai", "ollama")
-                        .map(provider -> Arguments.of(provider, invalidId, invalidId)),
+                Stream.of("google-genai", "openai", "ollama").flatMap(provider -> Stream.of(
+                        Arguments.of(provider, invalidId, invalidId),
+                        Arguments.of(provider, invalidName, invalidDescription))),
                 Stream.of(Arguments.of("google-genai", "{malformed-json", "{malformed-json")));
     }
 

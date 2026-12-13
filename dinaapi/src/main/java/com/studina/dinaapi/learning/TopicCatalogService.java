@@ -277,6 +277,7 @@ public class TopicCatalogService {
             try {
                 classification = objectMapper.readValue(response, TopicClassification.class);
                 TopicClassificationResolver.resolve(subjectId, catalog, classification);
+                TopicClassificationTextPolicy.validate(classification.newTopics(), extractedText, catalog);
             } catch (JsonProcessingException | IllegalArgumentException exception) {
                 if (validationAttempt >= 1 || remainingAttempts[0] == 0) {
                     throw new IllegalArgumentException("No se pudieron clasificar los temas del documento", exception);
@@ -350,6 +351,10 @@ public class TopicCatalogService {
                         - No crees topics para detalles secundarios, ejemplos aislados ni sinónimos.
                         - Si el catálogo está vacío, omití existing_topic_ids y proponé entre 1 y 3 topics nuevos.
                         - No devuelvas nombres de topics existentes en "new_topics".
+                        - Redactá los nombres y las descripciones en español. Conservá siglas,
+                          nombres propios, marcas y términos técnicos convencionales del material,
+                          incluidos sus desarrollos originales entre paréntesis. No introduzcas palabras
+                          de otros idiomas ni alfabetos ajenos al documento o al catálogo sin motivo.
                         - Escribí los nombres nuevos con ortografía natural y mayúscula inicial,
                           por ejemplo "Variables y tipos de datos". Conservá la capitalización
                           convencional de siglas, nombres propios y marcas: "MVP (Minimum Viable Product)",
@@ -362,7 +367,9 @@ public class TopicCatalogService {
 
                         La respuesta anterior no pasó la validación. Corregí la clasificación:
                         usá sólo IDs del catálogo, proponé hasta tres temas nuevos con nombres no vacíos
-                        y seleccioná o proponé al menos un tema. Respondé sólo el JSON solicitado.
+                        y seleccioná o proponé al menos un tema. Escribí los nombres y las descripciones
+                        en español, conservando los términos técnicos y nombres propios del material,
+                        sin agregar alfabetos ajenos a éste o al catálogo. Respondé sólo el JSON solicitado.
                         """ : ""),
                 """
                         Topics canónicos disponibles en esta materia:
