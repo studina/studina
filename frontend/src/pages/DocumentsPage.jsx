@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { FILE_ICONS } from '../utils/text'
 import { fileTypeOf } from '../lib/openFile'
 import { apiFetch } from '../lib/session'
@@ -19,8 +19,8 @@ import dinaSearchingFiles from '../assets/dina/dina-searching-files.png'
 
 const pendingFileLists = new Map()
 
-function loadFileList(url, sessionKey) {
-	const requestKey = `${url}:${sessionKey}`
+function loadFileList(url, sessionKey, revision) {
+	const requestKey = `${url}:${sessionKey}:${revision}`
 	const existingRequest = pendingFileLists.get(requestKey)
 
 	if (existingRequest) return existingRequest
@@ -58,7 +58,20 @@ export default function DocumentsPage({ subject, user, onFilesLoaded, onBack, on
 	// uno por uno: son los mismos de la selección, en el mismo orden. La cola vive
 	// en un módulo aparte para que salir de la sección no corte el procesamiento.
 	const [uploadQueue, setUploadQueue] = useState(() => getUploadQueue(subject.id))
-	const { pending: pendingUploads, uploading, error: uploadError } = uploadQueue
+	const { pending: pendingUploads, uploading, error: uploadError, revision } = uploadQueue
+	const completedUploads = useRef(new Set())
+	const readyFiles = useMemo(() => {
+		const processingIds = new Set()
+		for (const pending of pendingUploads) {
+			if (!pending.processing) continue
+			const matches = files.filter((file) => pending.name === file.name
+				&& !pending.existingFileIds.includes(String(file.id)))
+			// Sólo un archivo nuevo y del mismo nombre puede ser la fila que ya
+			// representa la cola. No ocultar archivos previos ni coincidencias ambiguas.
+			if (matches.length === 1) processingIds.add(matches[0].id)
+		}
+		return files.filter((file) => !processingIds.has(file.id))
+	}, [files, pendingUploads])
 	const [search, setSearch] = useState('')
 	const [dragging, setDragging] = useState(false)
 
@@ -78,23 +91,26 @@ export default function DocumentsPage({ subject, user, onFilesLoaded, onBack, on
 		if (!authorizationHeader) return undefined
 
 		let active = true
+		const completedBeforeRequest = new Set(completedUploads.current)
 		const url = `/api/files/list?subjectId=${encodeURIComponent(String(subject.id))}`
 
-		loadFileList(url, authorizationHeader)
+		loadFileList(url, authorizationHeader, revision)
 			.then(({ data }) => {
-				if (!active) return
+				if (!active || getUploadQueue(subject.id).revision !== revision) return
 				if (Array.isArray(data)) {
 					const loaded = data.map(({ id, filename, tags }) =>
 						makeFileObj(filename, id, Array.isArray(tags) ? tags : [])
 					)
-					// Una subida puede terminar entre el pedido y la respuesta: la
-					// lista del backend es de antes, así que se conserva lo que llegó
-					// después en lugar de reemplazarlo.
+					// Conservar sólo subidas que terminaron durante este pedido.
+					// Retener todo lo anterior reviviría archivos que el backend
+					// eliminó al fallar su procesamiento.
 					setFiles((prev) => {
 						const loadedIds = new Set(loaded.map((file) => file.id))
 						return [
 							...loaded,
-							...prev.filter((file) => !loadedIds.has(file.id)),
+							...prev.filter((file) => !loadedIds.has(file.id)
+								&& completedUploads.current.has(file.id)
+								&& !completedBeforeRequest.has(file.id)),
 						]
 					})
 				}
@@ -109,7 +125,7 @@ export default function DocumentsPage({ subject, user, onFilesLoaded, onBack, on
 		return () => {
 			active = false
 		}
-	}, [subject.id, authorizationHeader])
+	}, [subject.id, authorizationHeader, revision])
 
 	useEffect(() => loadFiles({ showLoader: true }), [loadFiles])
 
@@ -131,6 +147,7 @@ export default function DocumentsPage({ subject, user, onFilesLoaded, onBack, on
 		return subscribeToUploads(subject.id, {
 			onChange: setUploadQueue,
 			onUploaded: ({ id, filename }) => {
+				completedUploads.current.add(id)
 				setFiles((prev) =>
 					prev.some((file) => file.id === id)
 						? prev
@@ -142,8 +159,8 @@ export default function DocumentsPage({ subject, user, onFilesLoaded, onBack, on
 
 	// Sincronizar la lista con App fuera de los setters de estado.
 	useEffect(() => {
-		onFilesLoaded?.(subject.id, files)
-	}, [files, onFilesLoaded, subject.id])
+		onFilesLoaded?.(subject.id, readyFiles)
+	}, [readyFiles, onFilesLoaded, subject.id])
 
 	// ── Guardar todos los tags asociados a un archivo ──
 	const saveTags = async (fileId, tags) => {
@@ -165,10 +182,10 @@ export default function DocumentsPage({ subject, user, onFilesLoaded, onBack, on
 }
 
 	// ── Todos los tags únicos usados en esta materia ──
-	const allTags = [...new Set(files.flatMap((f) => f.tags))].sort()
+	const allTags = [...new Set(readyFiles.flatMap((f) => f.tags))].sort()
 
 	// ── Filtrado: texto + tags ──
-	const filtered = files.filter((f) => {
+	const filtered = readyFiles.filter((f) => {
 		const matchesSearch = f.name.toLowerCase().includes(search.toLowerCase())
 		const matchesTags =
 			activeTagFilters.length === 0 ||
@@ -180,6 +197,7 @@ export default function DocumentsPage({ subject, user, onFilesLoaded, onBack, on
 	// La subida la maneja la cola del módulo: el archivo se sigue procesando
 	// aunque el usuario se vaya de Documentos antes de que termine.
 	const uploadFiles = (rawFiles) => {
+		if (loading) return
 		if (!user?.token) {
 			setUploadError(
 				subject.id,
@@ -191,6 +209,7 @@ export default function DocumentsPage({ subject, user, onFilesLoaded, onBack, on
 		enqueueUploads({
 			subjectId: subject.id,
 			files: rawFiles,
+			existingFileIds: readyFiles.map((file) => file.id),
 		})
 	}
 
@@ -339,7 +358,7 @@ export default function DocumentsPage({ subject, user, onFilesLoaded, onBack, on
 						type="file"
 						multiple
 						hidden
-						disabled={uploading}
+						disabled={uploading || loading}
 						accept=".pdf,.txt,.docx,.md,.markdown"
 						onChange={handleUpload}
 					/>

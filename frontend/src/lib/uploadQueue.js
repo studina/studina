@@ -19,6 +19,9 @@ import { apiFetch } from './session'
 
 // subjectId → { pending, uploading, error, failed, warnings, listeners }
 const queues = new Map()
+// Una respuesta de listado anterior a una subida terminada ya no es vigente,
+// incluso si la cola se descartó mientras el usuario estaba en otra pantalla.
+const revisions = new Map()
 
 function queueFor(subjectId) {
 	const key = String(subjectId)
@@ -32,6 +35,7 @@ function queueFor(subjectId) {
 			error: '',
 			failed: [],
 			warnings: [],
+			revision: revisions.get(key) ?? 0,
 			listeners: new Set(),
 		}
 		queues.set(key, queue)
@@ -48,6 +52,7 @@ function snapshotOf(queue) {
 			pending: queue.pending,
 			uploading: queue.uploading,
 			error: queue.error,
+			revision: queue.revision,
 		}
 	}
 
@@ -137,7 +142,7 @@ export function setUploadError(subjectId, message) {
  * Agrega archivos a la cola de la materia y arranca el procesamiento si no
  * estaba corriendo. Los archivos se suben de a uno, en el orden elegido.
  */
-export function enqueueUploads({ subjectId, files }) {
+export function enqueueUploads({ subjectId, files, existingFileIds = [] }) {
 	const queue = queueFor(subjectId)
 
 	// Se encolan todos de una para que el usuario vea desde el principio qué
@@ -147,6 +152,7 @@ export function enqueueUploads({ subjectId, files }) {
 		file,
 		name: file.name,
 		type: fileTypeOf(file.name),
+		existingFileIds: existingFileIds.map(String),
 	}))
 
 	if (queued.length === 0) return Promise.resolve()
@@ -185,6 +191,8 @@ async function drain(queue) {
 			queue.pending = queue.pending.filter(
 				(item) => item.uploadId !== current.uploadId
 			)
+			queue.revision += 1
+			revisions.set(queue.key, queue.revision)
 			emit(queue)
 		}
 	}
@@ -216,6 +224,11 @@ async function uploadOne(queue, queued) {
 
 		if (response.ok) {
 			const { id, filename, indexingError, topicDetectionWarning } = await response.json()
+			// Si otro archivo de la selección usa el mismo nombre, este ID ya
+			// existía cuando empiece su intento: no es su fila en procesamiento.
+			queue.pending = queue.pending.map((item) => item.uploadId === queued.uploadId
+				? item
+				: { ...item, existingFileIds: [...item.existingFileIds, String(id)] })
 			queue.listeners.forEach((listener) =>
 				listener.onUploaded?.({ id, filename })
 			)
@@ -249,5 +262,6 @@ function fallbackMessageFor(status) {
 /** Sólo para los tests: la cola es de módulo y sobrevive entre casos. */
 export function resetUploadQueues() {
 	queues.clear()
+	revisions.clear()
 	syncUnloadWarning()
 }
