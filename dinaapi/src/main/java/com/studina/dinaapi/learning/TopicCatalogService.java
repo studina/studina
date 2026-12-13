@@ -11,6 +11,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -45,7 +46,7 @@ public class TopicCatalogService {
     private String directusUrl;
 
     @Value("${ai.classification.max-attempts:3}")
-    private int classificationMaxAttempts;
+    private int classificationMaxAttempts = 3;
 
     /** Base del backoff exponencial: espera 1s y después 2s antes del último intento. */
     @Value("${ai.classification.retry-delay-ms:1000}")
@@ -266,14 +267,24 @@ public class TopicCatalogService {
                 .map(this::toJson)
                 .collect(Collectors.joining(",\n"));
 
-        String response = classifyWithRetry(
-                catalog, availableTopicsJson, extractedText, userId);
-
-        try {
-            TopicClassification classification = objectMapper.readValue(response, TopicClassification.class);
+        // Validar todo antes de crear temas o asociaciones. La corrección comparte
+        // el presupuesto de intentos con los errores transitorios del proveedor.
+        int[] remainingAttempts = {Math.max(1, classificationMaxAttempts)};
+        for (int validationAttempt = 0; ; validationAttempt++) {
+            String response = classifyWithRetry(catalog, availableTopicsJson, extractedText,
+                    userId, remainingAttempts, validationAttempt > 0);
+            TopicClassification classification;
+            try {
+                classification = objectMapper.readValue(response, TopicClassification.class);
+                TopicClassificationResolver.resolve(subjectId, catalog, classification);
+            } catch (JsonProcessingException | IllegalArgumentException exception) {
+                if (validationAttempt >= 1 || remainingAttempts[0] == 0) {
+                    throw new IllegalArgumentException("No se pudieron clasificar los temas del documento", exception);
+                }
+                logger.warn("La clasificación de temas no pasó la validación; se solicitará una única corrección");
+                continue;
+            }
             return resolveAndAssociate(subjectId, fileId, catalog, classification);
-        } catch (Exception exception) {
-            throw new IllegalArgumentException("No se pudieron clasificar los temas del documento", exception);
         }
     }
 
@@ -289,13 +300,18 @@ public class TopicCatalogService {
             List<Topic> catalog,
             String availableTopicsJson,
             String extractedText,
-            String userId
+            String userId,
+            int[] remainingAttempts,
+            boolean correction
     ) {
         return AiRetry.withBackoff(
-                classificationMaxAttempts,
+                remainingAttempts[0],
                 classificationRetryDelayMs,
                 AiRetry.realSleeper(),
-                () -> callClassifier(catalog, availableTopicsJson, extractedText, userId),
+                () -> {
+                    remainingAttempts[0]--;
+                    return callClassifier(catalog, availableTopicsJson, extractedText, userId, correction);
+                },
                 (attempt, maxAttempts, delayMs) -> logger.warn(
                         "El clasificador de temas falló por sobrecarga del proveedor "
                                 + "(intento {} de {}); reintentando en {} ms",
@@ -306,7 +322,8 @@ public class TopicCatalogService {
             List<Topic> catalog,
             String availableTopicsJson,
             String extractedText,
-            String userId
+            String userId,
+            boolean correction
     ) {
         String responseExample = catalog.isEmpty()
                 ? "{\"new_topics\":[{\"name\":\"nombre\",\"description\":\"descripción\"}]}"
@@ -335,7 +352,12 @@ public class TopicCatalogService {
                         - No devuelvas nombres de topics existentes en "new_topics".
                         - Que la descripción del topic sea completa, tiene que ser clara para el estudiante.
                           Debe ser completa pero sin excederse en detalles secundarios ni ser muy extensa.
-                        """.formatted(responseExample),
+                        """.formatted(responseExample) + (correction ? """
+
+                        La respuesta anterior no pasó la validación. Corregí la clasificación:
+                        usá sólo IDs del catálogo, proponé hasta tres temas nuevos con nombres no vacíos
+                        y seleccioná o proponé al menos un tema. Respondé sólo el JSON solicitado.
+                        """ : ""),
                 """
                         Topics canónicos disponibles en esta materia:
                         [%s]

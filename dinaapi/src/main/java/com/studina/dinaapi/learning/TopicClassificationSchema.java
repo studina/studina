@@ -13,10 +13,11 @@ final class TopicClassificationSchema {
     static Map<String, Object> forCatalog(List<Topic> catalog) {
         Map<String, Object> properties = new LinkedHashMap<>();
         if (!catalog.isEmpty()) {
+            List<String> ids = catalog.stream().map(Topic::id).distinct().toList();
             properties.put("existing_topic_ids", Map.of(
                     "type", "array",
-                    "items", Map.of("type", "string", "enum",
-                            catalog.stream().map(Topic::id).distinct().toList())));
+                    "maxItems", ids.size(),
+                    "items", Map.of("type", "string", "enum", ids)));
         }
         // Un catálogo vacío no tiene IDs seleccionables. Omitir el campo evita un
         // enum vacío (inválido en algunos proveedores) y deja sólo propuestas nuevas.

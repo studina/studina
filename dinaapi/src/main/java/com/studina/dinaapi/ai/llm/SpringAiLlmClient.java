@@ -132,7 +132,8 @@ public class SpringAiLlmClient implements LlmClient {
         logger.info("LLM call started: callId={}, provider={}, model={}, useCase={}, json={}, schemaAttached={}, nativeSchema={}, gateWaitMs={}",
                 callId, provider, safeModelName(selectedModel), request.useCase(), request.jsonResponse(),
                 !request.jsonSchema().isEmpty(), !request.jsonSchema().isEmpty()
-                        && (localOllama || ("google-genai".equals(provider) && request.jsonResponse())), gateWaitMs);
+                        && (localOllama || (request.jsonResponse() && ("google-genai".equals(provider)
+                                || "openai".equals(provider) && request.useCase() == LlmUseCase.CLASSIFICATION))), gateWaitMs);
         AtomicInteger attempts = new AtomicInteger();
         try {
             ChatResponse response;
@@ -260,7 +261,8 @@ public class SpringAiLlmClient implements LlmClient {
             prompt.user(request.userPrompt());
         }
         return prompt.options(LlmCallOptions.create(provider, model, temperature,
-                request.jsonResponse(), request.jsonSchema(), request.resourceGeneration()).mutate()).call().chatResponse();
+                request.jsonResponse(), request.jsonSchema(), request.resourceGeneration(), request.useCase())
+                .mutate()).call().chatResponse();
     }
 
     private static long elapsedMillis(long started) {

@@ -30,13 +30,18 @@ final class LlmCallOptions {
 
     static ChatOptions create(String provider, String model, double temperature,
             boolean jsonResponse, Map<String, Object> jsonSchema, boolean resourceGeneration) {
+        return create(provider, model, temperature, jsonResponse, jsonSchema, resourceGeneration, LlmUseCase.CHAT);
+    }
+
+    static ChatOptions create(String provider, String model, double temperature,
+            boolean jsonResponse, Map<String, Object> jsonSchema, boolean resourceGeneration, LlmUseCase useCase) {
         return switch (provider) {
             case "google-genai" -> {
                 var options = GoogleGenAiChatOptions.builder().model(model).temperature(temperature);
                 if (jsonResponse) {
                     options.responseMimeType("application/json");
                     if (!jsonSchema.isEmpty()) {
-                        options.responseSchema(JSON.toJson(googleSchema(jsonSchema)));
+                        options.responseSchema(JSON.toJson(googleSchema(jsonSchema, resourceGeneration)));
                     }
                 }
                 yield options.build();
@@ -64,8 +69,12 @@ final class LlmCallOptions {
                     options.temperature(temperature);
                 }
                 if (jsonResponse) {
-                    options.responseFormat(ResponseFormat.builder()
-                            .type(ResponseFormat.Type.JSON_OBJECT).build());
+                    // La clasificación requiere todos los campos y no admite extras:
+                    // cumple el contrato estricto de OpenAI sin modificar los recursos,
+                    // cuyos esquemas conservan campos opcionales.
+                    options.responseFormat(useCase == LlmUseCase.CLASSIFICATION && !jsonSchema.isEmpty()
+                            ? ResponseFormat.builder().jsonSchema(JSON.toJson(jsonSchema)).build()
+                            : ResponseFormat.builder().type(ResponseFormat.Type.JSON_OBJECT).build());
                 }
                 yield options.build();
             }
@@ -76,26 +85,27 @@ final class LlmCallOptions {
     /**
      * Spring AI 2.0 parses this JSON into the GenAI 1.58 OpenAPI Schema class before
      * sending responseJsonSchema. That class needs nullable instead of a type union
-     * and cannot carry additionalProperties. Outermost array bounds duplicate the
+     * and cannot carry additionalProperties. Resource-generation array bounds duplicate the
      * complete resource grammar, which Gemini rejects for normal quizzes with several
      * UUID topics. Express batch counts as guidance instead, retaining native item
      * structure, topic enums and nested option bounds. Local validation still checks counts.
-     * Gemini does not enforce minLength, so nonblank text also remains a local check.
+     * Classification keeps its small array bounds. Gemini does not enforce minLength,
+     * so nonblank text also remains a local check.
      */
-    private static Object googleSchema(Object value) {
-        return googleSchema(value, 0);
+    private static Object googleSchema(Object value, boolean relaxBatchBounds) {
+        return googleSchema(value, 0, relaxBatchBounds);
     }
 
-    private static Object googleSchema(Object value, int arrayDepth) {
+    private static Object googleSchema(Object value, int arrayDepth, boolean relaxBatchBounds) {
         if (value instanceof Map<?, ?> source) {
             boolean array = "array".equals(source.get("type"));
-            boolean batch = array && arrayDepth == 0;
+            boolean batch = relaxBatchBounds && array && arrayDepth == 0;
             int childArrayDepth = array ? arrayDepth + 1 : arrayDepth;
             Map<String, Object> converted = new LinkedHashMap<>();
             source.forEach((key, child) -> {
                 if (!"additionalProperties".equals(key)
                         && !(batch && ("minItems".equals(key) || "maxItems".equals(key)))) {
-                    converted.put((String) key, googleSchema(child, childArrayDepth));
+                    converted.put((String) key, googleSchema(child, childArrayDepth, relaxBatchBounds));
                 }
             });
             if (batch && (source.containsKey("minItems") || source.containsKey("maxItems"))) {
@@ -119,7 +129,7 @@ final class LlmCallOptions {
             return converted;
         }
         if (value instanceof List<?> values) {
-            return values.stream().map(child -> googleSchema(child, arrayDepth)).toList();
+            return values.stream().map(child -> googleSchema(child, arrayDepth, relaxBatchBounds)).toList();
         }
         return value;
     }
