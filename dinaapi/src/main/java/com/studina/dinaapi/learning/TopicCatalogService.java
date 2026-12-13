@@ -351,16 +351,21 @@ public class TopicCatalogService {
                         - No crees topics para detalles secundarios, ejemplos aislados ni sinónimos.
                         - Si el catálogo está vacío, omití existing_topic_ids y proponé entre 1 y 3 topics nuevos.
                         - No devuelvas nombres de topics existentes en "new_topics".
-                        - Redactá los nombres y las descripciones en español. Conservá siglas,
-                          nombres propios, marcas y términos técnicos convencionales del material,
+                        - Redactá los nombres y las descripciones en el mismo idioma que el contenido
+                          del documento que sustenta cada tema. Si hay varios idiomas, conservá el del
+                          pasaje correspondiente a cada concepto, tanto en "name" como en "description".
+                          Para un pasaje en inglés, ambos campos van en inglés; para uno en español,
+                          ambos en español. Aplicá lo mismo a los demás idiomas. No traduzcas por el idioma de estas
+                          instrucciones o del catálogo. Reutilizar un topic existente no implica renombrarlo.
+                          Conservá siglas, nombres propios, marcas y términos técnicos convencionales del material,
                           incluidos sus desarrollos originales entre paréntesis. No introduzcas palabras
                           de otros idiomas ni alfabetos ajenos al documento o al catálogo sin motivo.
-                        - Escribí los nombres nuevos con ortografía natural y mayúscula inicial,
-                          por ejemplo "Variables y tipos de datos". Conservá la capitalización
+                        - Escribí los nombres nuevos con ortografía y capitalización naturales del idioma
+                          del material, con mayúscula inicial cuando corresponda. Conservá la capitalización
                           convencional de siglas, nombres propios y marcas: "MVP (Minimum Viable Product)",
                           "API REST", "JavaScript", "Node.js", "iOS". Si el documento desarrolla una sigla,
                           podés incluir su significado entre paréntesis. No conviertas los nombres a
-                          minúsculas ni capitalices cada palabra. Usá texto plano, sin marcas de Markdown.
+                          minúsculas ni capitalices cada palabra automáticamente. Usá texto plano, sin marcas de Markdown.
                         - Que la descripción del topic sea completa, tiene que ser clara para el estudiante.
                           Debe ser completa pero sin excederse en detalles secundarios ni ser muy extensa.
                         """.formatted(responseExample) + (correction ? """
@@ -368,8 +373,10 @@ public class TopicCatalogService {
                         La respuesta anterior no pasó la validación. Corregí la clasificación:
                         usá sólo IDs del catálogo, proponé hasta tres temas nuevos con nombres no vacíos
                         y seleccioná o proponé al menos un tema. Escribí los nombres y las descripciones
-                        en español, conservando los términos técnicos y nombres propios del material,
-                        sin agregar alfabetos ajenos a éste o al catálogo. Respondé sólo el JSON solicitado.
+                        ambos en el idioma del pasaje del documento que sustenta cada tema, conservando los
+                        términos técnicos y nombres propios del material, sin traducir por el idioma
+                        de estas instrucciones o del catálogo. No agregues alfabetos ajenos al documento
+                        o al catálogo. Respondé sólo el JSON solicitado.
                         """ : ""),
                 """
                         Topics canónicos disponibles en esta materia:

@@ -29,14 +29,18 @@ final class TopicClassificationSchema {
                         "type", "object",
                         "properties", Map.of(
                                 "name", Map.of("type", "string", "minLength", 1,
-                                        "description", "Nombre en español y texto plano, con mayúscula inicial y "
-                                                + "capitalización convencional de siglas, nombres propios y marcas. "
+                                        "description", "Nombre en texto plano, en el idioma del pasaje del documento "
+                                                + "que sustenta el tema, con la ortografía y capitalización naturales de ese idioma. "
+                                                + "No traducir por el idioma de las instrucciones o del catálogo. "
+                                                + "Conservar la capitalización convencional de siglas, nombres propios y marcas. "
                                                 + "Conservar términos técnicos del material y sus desarrollos originales, "
                                                 + "sin introducir alfabetos ajenos al documento o al catálogo. "
                                                 + "Ejemplos: Variables y tipos de datos, MVP (Minimum Viable Product), "
                                                 + "API REST, JavaScript, Node.js, iOS."),
                                 "description", Map.of("type", "string", "description",
-                                        "Descripción clara del tema en español, conservando nombres propios y "
+                                        "Descripción clara en el idioma del pasaje del documento que sustenta el tema, "
+                                                + "el mismo idioma usado en name, incluso si el documento mezcla idiomas, "
+                                                + "sin traducir por el idioma de las instrucciones o del catálogo. Conservar nombres propios y "
                                                 + "términos técnicos del material, sin introducir alfabetos ajenos "
                                                 + "al documento o al catálogo.")),
                         "required", List.of("name", "description"),
