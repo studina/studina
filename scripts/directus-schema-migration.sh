@@ -351,6 +351,7 @@ ensure_relation flashcards subject subjects id
 ensure_relation quizzes subject subjects id
 ensure_relation topics subject_id subjects id
 ensure_relation file_topics file_id directus_files id
+ensure_relation file_topics topic_id topics id
 ensure_relation quiz_questions quiz_id quizzes id
 ensure_relation quiz_questions topic_id topics id RESTRICT
 ensure_relation flashcard_cards flashcard_set_id flashcards id
@@ -400,8 +401,11 @@ PGDATABASE="$DB_DATABASE" \
 PGUSER="$DB_USER" \
 PGPASSWORD="$DB_PASSWORD" \
 psql -v ON_ERROR_STOP=1 <<'SQL'
+BEGIN;
 CREATE UNIQUE INDEX IF NOT EXISTS file_topics_file_topic_uq
   ON file_topics (file_id, topic_id);
+CREATE INDEX IF NOT EXISTS file_topics_topic_id_idx
+  ON file_topics (topic_id);
 CREATE UNIQUE INDEX IF NOT EXISTS user_resource_progress_user_resource_uq
   ON user_resource_progress (user_id, resource_type, resource_id);
 CREATE UNIQUE INDEX IF NOT EXISTS user_topic_progress_user_topic_uq
@@ -416,6 +420,72 @@ CREATE UNIQUE INDEX IF NOT EXISTS true_false_attempts_user_attempt_uq
   ON true_false_attempts (user_id, attempt_id);
 CREATE UNIQUE INDEX IF NOT EXISTS open_question_attempts_user_attempt_uq
   ON open_question_attempts (user_id, attempt_id);
+
+-- BEGIN document_topic_cleanup
+-- La limpieza participa de la misma transacción que borra el documento.
+-- BEFORE conserva los candidatos antes del CASCADE de file_topics.file_id.
+CREATE OR REPLACE FUNCTION public.studina_cleanup_topics_before_file_delete()
+RETURNS trigger
+LANGUAGE plpgsql
+VOLATILE
+SET search_path = public, pg_temp
+AS $function$
+DECLARE
+  candidate_topic_id uuid;
+BEGIN
+  FOR candidate_topic_id IN
+    SELECT topic.id
+    FROM public.topics AS topic
+    WHERE topic.id IN (
+      SELECT link.topic_id
+      FROM public.file_topics AS link
+      WHERE link.file_id = OLD.id
+    )
+    ORDER BY topic.id
+    FOR UPDATE OF topic
+  LOOP
+    -- Separado del bloqueo: si esperó otra transacción, VOLATILE obtiene
+    -- una vista nueva de sus asociaciones al comprobar el último documento.
+    -- El bloqueo también coordina las inserciones que validan la FK topic_id.
+    DELETE FROM public.topics AS topic
+    WHERE topic.id = candidate_topic_id
+      AND NOT EXISTS (
+        SELECT 1
+        FROM public.file_topics AS link
+        JOIN public.directus_files AS file ON file.id = link.file_id
+        WHERE link.topic_id = topic.id AND file.id <> OLD.id
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM public.flashcard_cards AS card WHERE card.topic_id = topic.id
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM public.quiz_questions AS question WHERE question.topic_id = topic.id
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM public.true_false_statements AS statement WHERE statement.topic_id = topic.id
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM public.open_questions AS question WHERE question.topic_id = topic.id
+      )
+      AND NOT EXISTS (
+        SELECT 1
+        FROM public.user_topic_progress AS progress
+        WHERE progress.topic_id = topic.id
+          AND (COALESCE(progress.total_attempts, 0) > 0
+            OR COALESCE(progress.unique_resources_seen, 0) > 0
+            OR COALESCE(progress.mastery_score, 0) > 0
+            OR progress.last_seen_at IS NOT NULL)
+      );
+  END LOOP;
+  RETURN OLD;
+END;
+$function$;
+
+CREATE OR REPLACE TRIGGER studina_cleanup_document_topics
+BEFORE DELETE ON public.directus_files
+FOR EACH ROW EXECUTE FUNCTION public.studina_cleanup_topics_before_file_delete();
+-- END document_topic_cleanup
+COMMIT;
 SQL
 
 echo 'Directus learning schema is ready.'

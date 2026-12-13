@@ -89,6 +89,10 @@ Al generar flashcards, quizzes, verdadero o falso o preguntas abiertas, solo le 
 
 Si (por alguna extraña razón) ninguno de los archivos seleccionados tiene topics asociados —porque falló la asociación al momento de cargarlos— se manda todo el listado de temas de la materia y se loggea un warning. Así igual se le puede asignar un tema a cada elemento, sea card o pregunta.
 
+### 2.3 Qué pasa al eliminar un documento
+
+Al eliminar un documento, también se eliminan sus temas cuando no quedan asociados a otro documento existente. Se conservan si tienen tarjetas, preguntas de cuestionario, enunciados de verdadero o falso, preguntas abiertas o progreso de práctica. Una fila de `user_topic_progress` inicializada en cero y sin fecha de práctica no cuenta como progreso; sí cuenta si registra intentos, recursos vistos, dominio o una última fecha de práctica. La limpieza se limita a los temas del documento eliminado y no borra recursos ni historial de aprendizaje.
+
 ---
 
 ## 3. Generación y persistencia de flashcards

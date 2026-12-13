@@ -28,6 +28,9 @@ export default function DeleteFileModal({ file, onCancel, onConfirm }) {
         </div>
 
         <p className="delete-file-modal-name">{file.name}</p>
+        <p className="delete-file-modal-message">
+          También se eliminarán sus temas si quedan sin documentos, recursos ni progreso.
+        </p>
         <p className="delete-file-modal-message">Esta acción no se puede deshacer.</p>
 
         <div className="delete-file-modal-actions">
