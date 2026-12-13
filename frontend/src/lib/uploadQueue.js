@@ -215,11 +215,12 @@ async function uploadOne(queue, queued) {
 		})
 
 		if (response.ok) {
-			const { id, filename, indexingError } = await response.json()
+			const { id, filename, indexingError, topicDetectionWarning } = await response.json()
 			queue.listeners.forEach((listener) =>
 				listener.onUploaded?.({ id, filename })
 			)
 			if (indexingError) queue.warnings.push(`${filename}: ${indexingError}`)
+			if (topicDetectionWarning) queue.warnings.push(`${filename}: ${topicDetectionWarning}`)
 			return
 		}
 

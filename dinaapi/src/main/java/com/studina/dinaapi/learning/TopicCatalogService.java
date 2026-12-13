@@ -255,7 +255,9 @@ public class TopicCatalogService {
             return List.of();
         }
 
-        List<Topic> catalog = listForSubject(subjectId);
+        List<Topic> catalog = listForSubject(subjectId).stream()
+                .filter(topic -> subjectId.equals(topic.subjectId()))
+                .toList();
         String availableTopicsJson = catalog.stream()
                 .map(topic -> Map.of(
                         "id", String.valueOf(topic.id()),
@@ -265,7 +267,7 @@ public class TopicCatalogService {
                 .collect(Collectors.joining(",\n"));
 
         String response = classifyWithRetry(
-                availableTopicsJson, extractedText, userId);
+                catalog, availableTopicsJson, extractedText, userId);
 
         try {
             TopicClassification classification = objectMapper.readValue(response, TopicClassification.class);
@@ -284,6 +286,7 @@ public class TopicCatalogService {
      * están acotados y el backoff es corto.
      */
     private String classifyWithRetry(
+            List<Topic> catalog,
             String availableTopicsJson,
             String extractedText,
             String userId
@@ -292,7 +295,7 @@ public class TopicCatalogService {
                 classificationMaxAttempts,
                 classificationRetryDelayMs,
                 AiRetry.realSleeper(),
-                () -> callClassifier(availableTopicsJson, extractedText, userId),
+                () -> callClassifier(catalog, availableTopicsJson, extractedText, userId),
                 (attempt, maxAttempts, delayMs) -> logger.warn(
                         "El clasificador de temas falló por sobrecarga del proveedor "
                                 + "(intento {} de {}); reintentando en {} ms",
@@ -300,17 +303,21 @@ public class TopicCatalogService {
     }
 
     private String callClassifier(
+            List<Topic> catalog,
             String availableTopicsJson,
             String extractedText,
             String userId
     ) {
+        String responseExample = catalog.isEmpty()
+                ? "{\"new_topics\":[{\"name\":\"nombre\",\"description\":\"descripción\"}]}"
+                : "{\"existing_topic_ids\":[],\"new_topics\":[{\"name\":\"nombre\",\"description\":\"descripción\"}]}";
         return llmClient.generate(LlmRequest.of(
                 """
                         Sos un clasificador de temas de estudio. Analizá el documento y decidí qué topics
                         canónicos de la materia representan sus conceptos centrales.
 
-                        Respondé únicamente JSON válido con esta estructura exacta:
-                        {"existing_topic_ids":["id existente"],"new_topics":[{"name":"nombre","description":"descripción"}]}
+                        Respondé únicamente JSON válido ajustado al esquema adjunto, con esta estructura:
+                        %s
 
                         Reglas:
                         - Reutilizá un topic existente cuando represente semánticamente el mismo concepto,
@@ -318,16 +325,17 @@ public class TopicCatalogService {
                           Por ejemplo, si existe "Consistencia eventual/fuerte", no propongas de nuevo
                           "Consistencia eventual": seleccioná el ID del topic existente.
                         - Elegí los IDs exclusivamente del catálogo recibido; nunca inventes IDs.
+                          Nunca uses nombres ni conceptos del documento como IDs.
                         - Proponé topics nuevos solamente para conceptos centrales que no estén cubiertos
                           por ninguno de los topics existentes. Devolvé entre 0 y 3 topics nuevos.
                         - Podés asociar uno o varios topics existentes y además proponer topics nuevos
                           en la misma respuesta cuando el documento cubra ambos casos.
                         - No crees topics para detalles secundarios, ejemplos aislados ni sinónimos.
-                        - Si el catálogo está vacío, proponé entre 1 y 3 topics nuevos.
+                        - Si el catálogo está vacío, omití existing_topic_ids y proponé entre 1 y 3 topics nuevos.
                         - No devuelvas nombres de topics existentes en "new_topics".
                         - Que la descripción del topic sea completa, tiene que ser clara para el estudiante.
                           Debe ser completa pero sin excederse en detalles secundarios ni ser muy extensa.
-                        """,
+                        """.formatted(responseExample),
                 """
                         Topics canónicos disponibles en esta materia:
                         [%s]
@@ -336,7 +344,10 @@ public class TopicCatalogService {
                         %s
                         """.formatted(availableTopicsJson,
                         extractedText.substring(0, Math.min(extractedText.length(), 12_000)))
-        ).forUseCase(LlmUseCase.CLASSIFICATION).withJsonResponse().forUser(userId)).content();
+        ).forUseCase(LlmUseCase.CLASSIFICATION)
+                .withJsonSchema(TopicClassificationSchema.forCatalog(catalog))
+                .withTemperature(0)
+                .forUser(userId)).content();
     }
 
     List<Topic> resolveAndAssociate(
