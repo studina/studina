@@ -326,8 +326,8 @@ public class TopicCatalogService {
             boolean correction
     ) {
         String responseExample = catalog.isEmpty()
-                ? "{\"new_topics\":[{\"name\":\"nombre\",\"description\":\"descripción\"}]}"
-                : "{\"existing_topic_ids\":[],\"new_topics\":[{\"name\":\"nombre\",\"description\":\"descripción\"}]}";
+                ? "{\"new_topics\":[{\"name\":\"Nombre del tema\",\"description\":\"Descripción del tema\"}]}"
+                : "{\"existing_topic_ids\":[],\"new_topics\":[{\"name\":\"Nombre del tema\",\"description\":\"Descripción del tema\"}]}";
         return llmClient.generate(LlmRequest.of(
                 """
                         Sos un clasificador de temas de estudio. Analizá el documento y decidí qué topics
@@ -350,6 +350,12 @@ public class TopicCatalogService {
                         - No crees topics para detalles secundarios, ejemplos aislados ni sinónimos.
                         - Si el catálogo está vacío, omití existing_topic_ids y proponé entre 1 y 3 topics nuevos.
                         - No devuelvas nombres de topics existentes en "new_topics".
+                        - Escribí los nombres nuevos con ortografía natural y mayúscula inicial,
+                          por ejemplo "Variables y tipos de datos". Conservá la capitalización
+                          convencional de siglas, nombres propios y marcas: "MVP (Minimum Viable Product)",
+                          "API REST", "JavaScript", "Node.js", "iOS". Si el documento desarrolla una sigla,
+                          podés incluir su significado entre paréntesis. No conviertas los nombres a
+                          minúsculas ni capitalices cada palabra. Usá texto plano, sin marcas de Markdown.
                         - Que la descripción del topic sea completa, tiene que ser clara para el estudiante.
                           Debe ser completa pero sin excederse en detalles secundarios ni ser muy extensa.
                         """.formatted(responseExample) + (correction ? """
